@@ -1,19 +1,19 @@
 {
   "name": "action",
+  "version": "0.3.4",
   "private": true,
-  "version": "0.2.4",
   "type": "module",
   "scripts": {
     "build": "vite build",
     "format": "prettier --write .",
     "lint": "prettier --check ."
   },
-  "devDependencies": {
-    "typescript": "^6.0.2",
-    "vite": "^8.0.3"
-  },
   "dependencies": {
     "@actions/core": "^3.0.0",
     "@actions/tool-cache": "^4.0.0"
+  },
+  "devDependencies": {
+    "typescript": "6.0.3",
+    "vite": "8.1.5"
   }
 }

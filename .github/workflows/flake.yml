@@ -16,10 +16,10 @@ jobs:
           - ubuntu-24.04-arm
           - macos-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: cachix/install-nix-action@v31
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: cachix/install-nix-action@630ae543ea3a38a9a4166f03376c02c50f408342 # v31
       - name: Install Hibernation CLI
-        uses: profiidev/hibernation@v0
+        uses: profiidev/hibernation@d1d0857b79670ea9edb16431850bff98f93cdcbe # v0
         if: github.event_name != 'pull_request'
         with:
           url: ${{ secrets.HIBERNATION_URL }}

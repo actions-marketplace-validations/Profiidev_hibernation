@@ -30,7 +30,7 @@ pub enum SearchSort {
 pub struct SearchResult {
   pub store_path: String,
   pub created_at: chrono::NaiveDateTime,
-  pub last_accessed_at: Option<chrono::NaiveDateTime>,
+  pub last_accessed_at: chrono::NaiveDateTime,
   pub size: i64,
   pub accessed: i64,
 }
@@ -99,8 +99,10 @@ impl<'db> NarTable<'db> {
             nar.update(db).await?
           };
 
+          let now = chrono::Utc::now().naive_utc();
+
           let nar_info = nar_info::ActiveModel {
-            id: Set(Uuid::new_v4()),
+            id: Set(Uuid::now_v7()),
             nar_id: Set(nar.id),
             cache_id: Set(cache),
             compression: Set("zst".to_string()),
@@ -108,8 +110,8 @@ impl<'db> NarTable<'db> {
             store_path_hash: Set(store_path_hash),
             deriver: Set(deriver),
             signature: Set(signature),
-            created_at: Set(chrono::Utc::now().naive_utc()),
-            last_accessed_at: Set(None),
+            created_at: Set(now),
+            last_accessed_at: Set(now),
             accessed: Set(0),
           };
           let nar_info = nar_info.insert(db).await?;
@@ -117,7 +119,7 @@ impl<'db> NarTable<'db> {
           let mut nar_refernces = Vec::new();
           for reference in references {
             let reference = nar_info_reference::ActiveModel {
-              id: Set(Uuid::new_v4()),
+              id: Set(Uuid::now_v7()),
               nar_info_id: Set(nar_info.id),
               store_path: Set(reference),
             };
@@ -153,16 +155,16 @@ impl<'db> NarTable<'db> {
     nar_hash: &str,
     nar_size: u64,
   ) -> Result<Option<nar::Model>, DbErr> {
-    if let Some(existing) = nar::Entity::update_many()
-      .col_expr(nar::Column::CreatedAt, Expr::value(Utc::now().naive_utc()))
+    if let Some(existing) = nar::Entity::find()
       .filter(nar::Column::NarHash.eq(nar_hash))
       .filter(nar::Column::NarSize.eq(nar_size as i64))
-      .exec_with_returning(self.db)
+      .one(self.db)
       .await?
-      .into_iter()
-      .next()
     {
-      return Ok(Some(existing));
+      let mut active = existing.into_active_model();
+      active.created_at = Set(Utc::now().naive_utc());
+      let model = active.update(self.db).await?;
+      return Ok(Some(model));
     }
 
     let nar = nar::ActiveModel {
@@ -258,7 +260,7 @@ impl<'db> NarTable<'db> {
     let builder = self.db.get_database_backend();
     let missing = self
       .db
-      .query_all(builder.build(&query))
+      .query_all_raw(builder.build(&query))
       .await?
       .into_iter()
       .map(|row| StorePath::from_base_path(&row.try_get_by_index::<String>(0).unwrap()).unwrap())
@@ -372,5 +374,24 @@ impl<'db> NarTable<'db> {
       .into_tuple::<(Uuid, i64)>()
       .one(self.db)
       .await
+  }
+
+  pub async fn nar_accessed(&self, nar_id: Uuid, cache: Uuid) -> Result<(), DbErr> {
+    let model = nar_info::Entity::find()
+      .filter(nar_info::Column::NarId.eq(nar_id))
+      .filter(nar_info::Column::CacheId.eq(cache))
+      .one(self.db)
+      .await?
+      .ok_or(DbErr::RecordNotFound("nar_info".to_string()))?;
+
+    let accessed = model.accessed;
+    let mut model = model.into_active_model();
+
+    model.last_accessed_at = Set(chrono::Utc::now().naive_utc());
+    model.accessed = Set(accessed + 1);
+
+    model.save(self.db).await?;
+
+    Ok(())
   }
 }

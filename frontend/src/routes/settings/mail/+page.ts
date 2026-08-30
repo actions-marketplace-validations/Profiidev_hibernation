@@ -1,9 +1,9 @@
 import { getMailSettings } from '$lib/client';
 import type { PageLoad } from './$types';
 
-export const load: PageLoad = async ({ fetch }) => {
-  let settings = await getMailSettings({ fetch });
+export const load: PageLoad = ({ fetch }) => {
+  const settings = getMailSettings({ fetch }).then(({ data }) => data);
   return {
-    settings: settings.data
+    settings
   };
 };

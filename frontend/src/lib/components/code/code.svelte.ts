@@ -9,14 +9,17 @@ type CodeOverflowStateProps = WritableBoxedValues<{
 }>;
 
 class CodeOverflowState {
+  // oxlint-disable-next-line explicit-member-accessibility
   constructor(readonly opts: CodeOverflowStateProps) {
     this.toggleCollapsed = this.toggleCollapsed.bind(this);
   }
 
+  // oxlint-disable-next-line explicit-member-accessibility
   toggleCollapsed() {
     this.opts.collapsed.current = !this.opts.collapsed.current;
   }
 
+  // oxlint-disable-next-line explicit-member-accessibility
   get collapsed() {
     return this.opts.collapsed.current;
   }
@@ -30,24 +33,36 @@ type CodeRootStateProps = ReadableBoxedValues<{
 }>;
 
 class CodeRootState {
-  highlighter: HighlighterCore | null = $state(null);
+  // oxlint-disable-next-line explicit-member-accessibility
+  highlighter: HighlighterCore | null = $state(null); // oxlint-disable-line no-null
 
+  // oxlint-disable-next-line explicit-member-accessibility
   constructor(
+    // oxlint-disable-next-line explicit-member-accessibility
     readonly opts: CodeRootStateProps,
+    // oxlint-disable-next-line explicit-member-accessibility
     readonly overflow?: CodeOverflowState
   ) {
-    highlighter.then((hl) => (this.highlighter = hl));
+    const _ = highlighter.then((hl) => (this.highlighter = hl));
   }
 
+  // oxlint-disable-next-line explicit-member-accessibility
   highlight(code: string) {
     return this.highlighter?.codeToHtml(code, {
       lang: this.opts.lang.current,
       themes: {
-        light: 'github-light-default',
-        dark: 'github-dark-default'
+        dark: 'github-dark-default',
+        light: 'github-light-default'
       },
       transformers: [
         {
+          line: (node, line) => {
+            if (within(line, this.opts.highlight.current)) {
+              node.properties.class += ' line--highlighted';
+            }
+
+            return node;
+          },
           pre: (el) => {
             el.properties.style = '';
 
@@ -56,53 +71,51 @@ class CodeRootState {
             }
 
             return el;
-          },
-          line: (node, line) => {
-            if (within(line, this.opts.highlight.current)) {
-              node.properties.class =
-                node.properties.class + ' line--highlighted';
-            }
-
-            return node;
           }
         }
       ]
     });
   }
 
+  // oxlint-disable-next-line explicit-member-accessibility
   get code() {
     return this.opts.code.current;
   }
 
+  // oxlint-disable-next-line explicit-member-accessibility
   highlighted = $derived(this.highlight(this.code) ?? '');
 }
 
-function within(num: number, range: CodeRootProps['highlight']) {
-  if (!range) return false;
+const within = (num: number, range: CodeRootProps['highlight']) => {
+  if (!range) {
+    return false;
+  }
 
-  let within = false;
+  let isWithin = false;
 
   for (const r of range) {
     if (typeof r === 'number') {
       if (num === r) {
-        within = true;
+        isWithin = true;
         break;
       }
       continue;
     }
 
     if (r[0] <= num && num <= r[1]) {
-      within = true;
+      isWithin = true;
       break;
     }
   }
 
-  return within;
-}
+  return isWithin;
+};
 
 class CodeCopyButtonState {
+  // oxlint-disable-next-line explicit-member-accessibility
   constructor(readonly root: CodeRootState) {}
 
+  // oxlint-disable-next-line explicit-member-accessibility
   get code() {
     return this.root.opts.code.current;
   }
@@ -112,14 +125,10 @@ const overflowCtx = new Context<CodeOverflowState>('code-overflow-state');
 
 const ctx = new Context<CodeRootState>('code-root-state');
 
-export function useCodeOverflow(props: CodeOverflowStateProps) {
-  return overflowCtx.set(new CodeOverflowState(props));
-}
+export const useCodeOverflow = (props: CodeOverflowStateProps) =>
+  overflowCtx.set(new CodeOverflowState(props));
 
-export function useCode(props: CodeRootStateProps) {
-  return ctx.set(new CodeRootState(props, overflowCtx.getOr(undefined)));
-}
+export const useCode = (props: CodeRootStateProps) =>
+  ctx.set(new CodeRootState(props, overflowCtx.getOr(undefined)));
 
-export function useCodeCopyButton() {
-  return new CodeCopyButtonState(ctx.get());
-}
+export const useCodeCopyButton = () => new CodeCopyButtonState(ctx.get());

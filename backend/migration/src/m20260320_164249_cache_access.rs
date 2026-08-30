@@ -1,4 +1,4 @@
-use centaurus::db::migrations::{groups::Group, user::User};
+use centaurus::db::migrations::{m3_user::User, m4_groups::Group};
 use sea_orm_migration::{
   prelude::{extension::postgres::Type, *},
   schema::*,
@@ -20,6 +20,9 @@ impl MigrationTrait for Migration {
     let backend = match manager.get_connection() {
       sea_orm_migration::SchemaManagerConnection::Connection(conn) => conn.get_database_backend(),
       sea_orm_migration::SchemaManagerConnection::Transaction(trans) => {
+        trans.get_database_backend()
+      }
+      sea_orm_migration::SchemaManagerConnection::OwnedTransaction(trans) => {
         trans.get_database_backend()
       }
     };
@@ -145,6 +148,9 @@ impl MigrationTrait for Migration {
     let backend = match manager.get_connection() {
       sea_orm_migration::SchemaManagerConnection::Connection(conn) => conn.get_database_backend(),
       sea_orm_migration::SchemaManagerConnection::Transaction(trans) => {
+        trans.get_database_backend()
+      }
+      sea_orm_migration::SchemaManagerConnection::OwnedTransaction(trans) => {
         trans.get_database_backend()
       }
     };

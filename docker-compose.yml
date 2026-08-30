@@ -1,6 +1,6 @@
 services:
   frontend:
-    image: ghcr.io/profiidev/images/node-alpine-dev:main
+    image: ghcr.io/profiidev/images/node-gnu-dev:main@sha256:b4a6c1296d51acf251868f8f54b64f3f6e2fe9c174ad283439b91933de530a59
     restart: unless-stopped
     user: '${HOST_UID:-0}:${HOST_GID:-0}'
     volumes:
@@ -18,8 +18,7 @@ services:
     #command: npm i
 
   backend:
-    image: ghcr.io/profiidev/images/rust-musl-watch:main
-    restart: unless-stopped
+    image: ghcr.io/profiidev/images/rust-musl-watch:main@sha256:b394c8a18efd983d74234fea57cf26f4abf5c79afcafc63d6e2997d3ab9b5441
     user: '${HOST_UID:-0}:${HOST_GID:-0}'
     volumes:
       - ./.cargo:/app/.cargo
@@ -38,11 +37,10 @@ services:
         condition: service_healthy
 
   postgres:
-    image: postgres:17
+    image: postgres:18@sha256:3a82e1f56c8f0f5616a11103ac3d47e632c3938698946a7ad26da0df1334744a
     restart: unless-stopped
-    user: '${HOST_UID:-0}:${HOST_GID:-0}'
     volumes:
-      - ./postgres:/var/lib/postgresql/data
+      - ./postgres:/var/lib/postgresql
     environment:
       - POSTGRES_PASSWORD=test
       - POSTGRES_USER=test

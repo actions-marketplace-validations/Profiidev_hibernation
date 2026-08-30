@@ -2,10 +2,10 @@ import { listCaches } from '$lib/client';
 import type { PageLoad } from './$types';
 
 export const load: PageLoad = async ({ fetch, url }) => {
-  let caches = await listCaches({ fetch });
+  const caches = listCaches({ fetch }).then(({ data }) => data);
 
   return {
-    error: url.searchParams.get('error'),
-    caches: caches.data
+    caches,
+    error: url.searchParams.get('error')
   };
 };

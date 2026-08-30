@@ -1,9 +1,9 @@
 <script lang="ts">
-  import type { StageProps } from 'positron-components/components/form/types';
-  import BaseForm from 'positron-components/components/form/base-form.svelte';
+  import type { StageProps } from '@profidev/pleiades/components/form/types';
+  import BaseForm from '@profidev/pleiades/components/form/base-form.svelte';
   import { adminUser } from './schema.svelte';
-  import FormInput from 'positron-components/components/form/form-input.svelte';
-  import FormInputPassword from 'positron-components/components/form/form-input-password.svelte';
+  import FormInput from '@profidev/pleiades/components/form/form-input.svelte';
+  import FormInputPassword from '@profidev/pleiades/components/form/form-input-password.svelte';
 
   let {
     initialValue,
@@ -12,7 +12,6 @@
     isLoading
   }: StageProps<{
     db_backend: string;
-    storage_backend: string;
   }> = $props();
 
   let form: BaseForm<typeof adminUser> | undefined = $state();
@@ -22,7 +21,14 @@
   };
 </script>
 
-<BaseForm {onsubmit} {initialValue} {footer} bind:isLoading schema={adminUser}>
+<BaseForm
+  {onsubmit}
+  {initialValue}
+  {footer}
+  bind:isLoading
+  schema={adminUser}
+  bind:this={form}
+>
   {#snippet children({ props })}
     <FormInput
       {...props}

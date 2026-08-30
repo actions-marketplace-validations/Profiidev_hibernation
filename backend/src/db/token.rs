@@ -19,7 +19,7 @@ impl<'db> TokenTable<'db> {
     exp: DateTime,
   ) -> Result<token::Model, DbErr> {
     let active_model = token::ActiveModel {
-      id: Set(Uuid::new_v4()),
+      id: Set(Uuid::now_v7()),
       user_id: Set(user),
       name: Set(name),
       exp: Set(exp),
@@ -43,6 +43,17 @@ impl<'db> TokenTable<'db> {
       .await?;
 
     Ok(())
+  }
+
+  pub async fn invalidate_expired(&self, user: Uuid) -> Result<u64, DbErr> {
+    Ok(
+      Token::delete_many()
+        .filter(token::Column::UserId.eq(user))
+        .filter(token::Column::Exp.lt(Utc::now().naive_utc()))
+        .exec(self.db)
+        .await?
+        .rows_affected,
+    )
   }
 
   pub async fn replace(&self, user: Uuid, id: Uuid, hash: String) -> Result<(), DbErr> {

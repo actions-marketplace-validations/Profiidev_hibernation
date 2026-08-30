@@ -1,10 +1,10 @@
 import { listTokens } from '$lib/client';
 import type { PageLoad } from './$types';
 
-export const load: PageLoad = async ({ fetch, url }) => {
-  let tokens = await listTokens({ fetch });
+export const load: PageLoad = ({ fetch, url }) => {
+  const tokens = listTokens({ fetch }).then(({ data }) => data);
   return {
     error: url.searchParams.get('error'),
-    tokens: tokens.data
+    tokens
   };
 };

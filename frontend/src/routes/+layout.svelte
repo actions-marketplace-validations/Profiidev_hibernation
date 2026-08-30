@@ -1,61 +1,86 @@
 <script lang="ts">
-  import { ModeWatcher } from 'positron-components/components/util/general';
-  import { Toaster } from 'positron-components/components/ui/sonner';
+  import { ModeWatcher } from '@profidev/pleiades/components/util/general';
+  import { Toaster } from '@profidev/pleiades/components/ui/sonner';
   import '../app.css';
-  import { connectWebsocket } from '$lib/backend/updater.svelte';
+  import {
+    connectWebsocket,
+    disconnectWebsocket
+  } from '$lib/backend/updater.svelte';
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
-  import { items, noSidebarPaths } from '$lib/components/nav.svelte';
+  import {
+    items,
+    noAuthPaths,
+    noSidebarPaths
+  } from '$lib/components/nav.svelte';
   import { setMode } from 'mode-watcher';
-  import { logout, testToken } from '$lib/client';
-  import Sidebar from 'positron-components/components/nav/sidebar/sidebar.svelte';
+  import { logout, testToken, type UserInfo } from '$lib/client';
+  import Sidebar from '@profidev/pleiades/components/nav/sidebar/sidebar.svelte';
+  import { avatarUrl } from '$lib/permissions.svelte';
+  import { buildLoginUrl } from '$lib/redirect';
 
   // @ts-ignore this is injected at build time via Vite's define option
   let version = __version__;
 
   let { children, data } = $props();
 
+  let user: UserInfo | undefined = $state();
+  let blockRedirect = false;
+
+  $effect(() => {
+    data.user.then((u) => {
+      user = u;
+    });
+  });
+
   onMount(() => {
     setMode('dark');
-    testToken().then(({ data: dataRaw }) => {
+    testToken().then(async ({ data: dataRaw }) => {
       let { valid } = (dataRaw as { valid: boolean } | undefined) ?? {
         valid: false
       };
       // can also be undefined if there was an error
       if (valid === false) {
-        if (!noSidebarPaths.includes(page.url.pathname)) {
-          goto('/login');
+        if (!noAuthPaths.includes(page.route.id ?? '') && !blockRedirect) {
+          goto(buildLoginUrl(page.url.pathname + page.url.search));
         }
       } else {
-        connectWebsocket(data.user?.uuid ?? '');
+        let user = await data.user;
+        connectWebsocket(user.uuid);
       }
     });
+
+    (async () => {
+      let { data: status, error } = await data.setupStatus;
+      if (error) return;
+
+      if (!status?.is_setup && page.route.id !== '/setup') {
+        blockRedirect = true;
+        await goto('/setup');
+        blockRedirect = false;
+      }
+    })();
   });
 </script>
 
 <ModeWatcher />
 <Toaster position="top-right" closeButton={true} richColors={true} />
 
-{#if noSidebarPaths.includes(page.url.pathname)}
+{#if noSidebarPaths.includes(page.route.id ?? '')}
   {@render children()}
 {:else}
   <Sidebar
-    user={data.user
-      ? {
-          ...data.user,
-          avatar: data.user.avatar || undefined
-        }
-      : {
-          email: '',
-          name: '',
-          permissions: []
-        }}
+    {user}
     app_name="Hibernation"
+    avatar={user ? `${avatarUrl}/${user.uuid}` : undefined}
     {version}
     {items}
     logout={async () => {
       let res = await logout();
+      if (!res.error) {
+        disconnectWebsocket();
+      }
       return {
         error: res.error ? 'err' : undefined
       };

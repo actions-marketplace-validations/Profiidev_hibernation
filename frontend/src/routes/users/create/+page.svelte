@@ -1,8 +1,8 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
-  import { toast } from 'positron-components/components/util/general';
-  import type { Stage } from 'positron-components/components/form/types';
-  import MultiStepForm from 'positron-components/components/form/multistep-form.svelte';
+  import { toast } from '@profidev/pleiades/components/util/general';
+  import type { Stage } from '@profidev/pleiades/components/form/types';
+  import MultiStepForm from '@profidev/pleiades/components/form/multistep-form.svelte';
   import Information from './Information.svelte';
   import { createUser } from '$lib/client';
   import { getEncrypt } from '$lib/backend/auth.svelte';
@@ -19,12 +19,17 @@
     }
   ];
 
+  let mailActive = $state(false);
+
+  $effect(() => {
+    data.mailActive.then((active) => {
+      mailActive = active;
+    });
+  });
+
   const submit = async (rawData: object) => {
     let anyData = rawData as any;
-    if (
-      !data.mailActive &&
-      (!anyData.password || anyData.password.length < 6)
-    ) {
+    if (!mailActive && (!anyData.password || anyData.password.length < 6)) {
       return {
         error: 'Password must be at least 6 characters long.',
         field: 'password'
@@ -42,10 +47,12 @@
     let encrypted_password = encrypt.encrypt(anyData.password || '');
     anyData.password = encrypted_password || '';
 
-    let res = await createUser(anyData);
+    let res = await createUser({
+      body: anyData
+    });
 
     if (!res.data) {
-      if (res.response.status === 409) {
+      if (res.response?.status === 409) {
         return {
           error: 'A user with this email already exists.',
           field: 'email'
@@ -65,6 +72,6 @@
 <MultiStepForm
   {stages}
   onsubmit={submit}
-  data={{ mailActive: data.mailActive }}
+  data={{ mailActive }}
   cancelHref="/users"
 />

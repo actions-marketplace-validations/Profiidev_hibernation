@@ -9,14 +9,16 @@ use centaurus::{
       jwt_auth::JwtAuth,
       permission::{Permission, UserEdit, UserView},
     },
-    middleware::rate_limiter::RateLimiter,
-    user::{
-      account, info,
+    endpoints::user::{
+      account,
+      email::change_email_route,
+      info,
       management::{
-        create_user_route, delete_user_route, list_groups_simple_route, list_users_route,
-        mail_active_route, reset_user_avatar_route, reset_user_password_route,
+        convert_oidc_user_route, create_user_route, delete_user_route, list_groups_simple_route,
+        list_users_route, mail_active_route, reset_user_avatar_route, reset_user_password_route,
       },
     },
+    middleware::rate_limiter::RateLimiter,
   },
   bail,
   db::{init::Connection, tables::ConnectionExt},
@@ -47,6 +49,8 @@ fn management() -> ApiRouter {
     .api_route("/groups", list_groups_simple_route())
     .api_route("/avatar", reset_user_avatar_route::<UpdateMessage>())
     .api_route("/password", reset_user_password_route())
+    .api_route("/email", change_email_route::<UpdateMessage>())
+    .api_route("/convert-oidc", convert_oidc_user_route::<UpdateMessage>())
     .api_route("/", put_with(edit_user, |op| op.id("editUser")))
     .api_route("/{uuid}", get_with(user_info, |op| op.id("userInfoDetail")))
     .api_route(

@@ -1,27 +1,26 @@
 import type { ColumnDef } from '@tanstack/table-core';
-import * as DataTable from 'positron-components/components/ui/data-table';
-import { createColumn } from 'positron-components/components/table/helpers.svelte';
-import { Permission } from '$lib/permissions.svelte';
-import SimpleAvatar from 'positron-components/components/util/simple-avatar.svelte';
-import type { SimpleGroupInfo, UserInfo, UserListInfo } from '$lib/client';
-import Actions from 'positron-components/components/table/actions.svelte';
+import * as DataTable from '@profidev/pleiades/components/ui/data-table';
+import { createColumn } from '@profidev/pleiades/components/table/helpers.svelte';
+import type { SimpleGroupInfo, UserListInfo } from '$lib/client';
+import Actions from '@profidev/pleiades/components/table/actions.svelte';
+import UserAvatar from '@profidev/pleiades/components/util/user-avatar.svelte';
 
 export const columns = ({
   deleteUser,
-  user
+  canEdit
 }: {
   deleteUser: (user: UserListInfo) => void;
-  user?: UserInfo;
+  canEdit: boolean;
 }): ColumnDef<UserListInfo>[] => [
   {
     accessorKey: 'avatar',
+    cell: ({ row }) =>
+      DataTable.renderComponent(UserAvatar, {
+        class: 'size-8',
+        userId: row.original.uuid,
+        username: row.original.name
+      }),
     header: () => {},
-    cell: ({ row }) => {
-      return DataTable.renderComponent(SimpleAvatar, {
-        src: row.getValue('avatar') as string,
-        class: 'size-8'
-      });
-    },
     size: 10
   },
   createColumn('name', 'Name'),
@@ -35,17 +34,14 @@ export const columns = ({
   createColumn('uuid', 'UUID'),
   {
     accessorKey: 'actions',
-    header: () => {},
-    cell: ({ row }) => {
-      let disabled = !user?.permissions.includes(Permission.USER_EDIT);
-
-      return DataTable.renderComponent(Actions, {
-        edit_disabled: disabled,
-        delete_disabled: disabled,
+    cell: ({ row }) =>
+      DataTable.renderComponent(Actions, {
+        delete_disabled: !canEdit,
         edit: `/users/${row.original.uuid}`,
+        edit_disabled: !canEdit,
         remove: () => deleteUser(row.original)
-      });
-    },
-    enableHiding: false
+      }),
+    enableHiding: false,
+    header: () => {}
   }
 ];

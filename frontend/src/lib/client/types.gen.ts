@@ -18,6 +18,10 @@ export type AuthConfig = {
   sso_type: SsoType;
 };
 
+export type AvatarPath = {
+  uuid: string;
+};
+
 export type AvatarUpdate = {
   avatar: string;
 };
@@ -52,6 +56,11 @@ export type CacheMapping = {
 };
 
 export type CachePath = {
+  uuid: string;
+};
+
+export type ChangeUserEmail = {
+  new_email: string;
   uuid: string;
 };
 
@@ -98,6 +107,10 @@ export type DeleteCacheRequest = {
   uuid: string;
 };
 
+export type DeleteExpiredTokensResponse = {
+  deleted: number;
+};
+
 export type DeleteGroupRequest = {
   uuid: string;
 };
@@ -115,11 +128,11 @@ export type DeleteUserRequest = {
 };
 
 export type DetailUserInfo = {
-  avatar?: string | null;
   caches: Array<CacheMapping>;
   email: string;
   groups: Array<SimpleGroupInfo>;
   name: string;
+  oidc_user: boolean;
   permissions: Array<string>;
   uuid: string;
 };
@@ -149,6 +162,15 @@ export type EditTokenRequest = {
   uuid: string;
 };
 
+export type EmailChange = {
+  new_email: string;
+};
+
+export type EmailChangeConfirm = {
+  new_code: string;
+  old_code: string;
+};
+
 export const EvictionPolicy = {
   OLDEST_FIRST: 'OldestFirst',
   LEAST_RECENTLY_USED: 'LeastRecentlyUsed',
@@ -173,6 +195,11 @@ export type GroupDetails = {
   name: string;
   permissions: Array<string>;
   users: Array<SimpleUserInfo>;
+};
+
+export type GroupDetailsResponse = {
+  admin_group: string;
+  group: GroupDetails;
 };
 
 export type GroupInfo = {
@@ -211,20 +238,35 @@ export type MailActiveResponse = {
 };
 
 export type MailSettings = {
-  smtp?: SmtpSettings | null;
+  smtp_enabled?: boolean | null;
+  smtp_from_address?: string | null;
+  smtp_from_name?: string | null;
+  smtp_password?: string | null;
+  smtp_port?: number | null;
+  smtp_server?: string | null;
+  smtp_use_tls?: boolean | null;
+  smtp_username?: string | null;
+};
+
+export type MailSettingsResponse = {
+  from_env: Array<string>;
+  settings: MailSettings;
 };
 
 export type OidcCallbackQuery = {
   code?: string | null;
   error?: string | null;
-  state: string;
+  state?: string | null;
 };
 
-export type OidcSettings = {
-  client_id: string;
-  client_secret: string;
-  issuer: string;
-  scopes: Array<string>;
+export type OidcSetupResponse = {
+  from_env: Array<string>;
+  settings: UserSettings;
+  site_url: string;
+};
+
+export type OidcUrlQuery = {
+  redirect_to?: string | null;
 };
 
 export type PasswordUpdate = {
@@ -257,7 +299,7 @@ export type SearchOrder = (typeof SearchOrder)[keyof typeof SearchOrder];
 export type SearchResult = {
   accessed: number;
   created_at: Date;
-  last_accessed_at?: Date | null;
+  last_accessed_at: Date;
   size: number;
   store_path: string;
 };
@@ -297,16 +339,6 @@ export type SimpleGroupInfo = {
 export type SimpleUserInfo = {
   id: string;
   name: string;
-};
-
-export type SmtpSettings = {
-  from_address: string;
-  from_name: string;
-  password: string;
-  port: number;
-  server: string;
-  use_tls: boolean;
-  username: string;
 };
 
 export type TokenInfo = {
@@ -375,15 +407,14 @@ export type UserEditReq = {
 };
 
 export type UserInfo = {
-  avatar?: string | null;
   email: string;
   name: string;
+  oidc_user: boolean;
   permissions: Array<string>;
   uuid: string;
 };
 
 export type UserListInfo = {
-  avatar?: string | null;
   email: string;
   groups: Array<SimpleGroupInfo>;
   name: string;
@@ -391,9 +422,22 @@ export type UserListInfo = {
 };
 
 export type UserSettings = {
-  oidc?: OidcSettings | null;
-  sso_create_user: boolean;
-  sso_instant_redirect: boolean;
+  oidc_client_id?: string | null;
+  oidc_client_secret?: string | null;
+  oidc_enabled?: boolean | null;
+  oidc_group_claim?: string | null;
+  oidc_group_sync?: boolean | null;
+  oidc_image_sync?: boolean | null;
+  oidc_issuer?: string | null;
+  oidc_pkce?: boolean | null;
+  oidc_scopes?: string | null;
+  sso_create_user?: boolean | null;
+  sso_instant_redirect?: boolean | null;
+};
+
+export type UserSettingsResponse = {
+  from_env: Array<string>;
+  settings: UserSettings;
 };
 
 export type UserViewPath = {
@@ -455,6 +499,70 @@ export type CompleteSetupErrors = {
 };
 
 export type CompleteSetupError = CompleteSetupErrors[keyof CompleteSetupErrors];
+
+export type GetOidcSettingsData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/api/setup/oidc';
+};
+
+export type GetOidcSettingsErrors = {
+  /**
+   * An error occurred
+   */
+  '4XX': unknown;
+  /**
+   * An error occurred
+   */
+  '5XX': unknown;
+};
+
+export type GetOidcSettingsResponses = {
+  200: OidcSetupResponse;
+};
+
+export type GetOidcSettingsResponse =
+  GetOidcSettingsResponses[keyof GetOidcSettingsResponses];
+
+export type InitOidcData = {
+  body: UserSettings;
+  path?: never;
+  query?: never;
+  url: '/api/setup/oidc';
+};
+
+export type InitOidcErrors = {
+  /**
+   * Failed to parse the request body as JSON
+   */
+  400: string;
+  /**
+   * Expected request with `Content-Type: application/json`
+   */
+  415: string;
+  /**
+   * Failed to deserialize the JSON body into the target type
+   */
+  422: string;
+  /**
+   * An error occurred
+   */
+  '4XX': unknown;
+  /**
+   * An error occurred
+   */
+  '5XX': unknown;
+};
+
+export type InitOidcError = InitOidcErrors[keyof InitOidcErrors];
+
+export type InitOidcResponses = {
+  /**
+   * no content
+   */
+  200: unknown;
+};
 
 export type TestTokenData = {
   body?: never;
@@ -821,6 +929,86 @@ export type ResetUserPasswordResponses = {
   200: unknown;
 };
 
+export type ChangeUserEmailData = {
+  body: ChangeUserEmail;
+  path?: never;
+  query?: never;
+  url: '/api/user/management/email';
+};
+
+export type ChangeUserEmailErrors = {
+  /**
+   * Failed to parse the request body as JSON
+   */
+  400: string;
+  /**
+   * Expected request with `Content-Type: application/json`
+   */
+  415: string;
+  /**
+   * Failed to deserialize the JSON body into the target type
+   */
+  422: string;
+  /**
+   * An error occurred
+   */
+  '4XX': unknown;
+  /**
+   * An error occurred
+   */
+  '5XX': unknown;
+};
+
+export type ChangeUserEmailError =
+  ChangeUserEmailErrors[keyof ChangeUserEmailErrors];
+
+export type ChangeUserEmailResponses = {
+  /**
+   * no content
+   */
+  200: unknown;
+};
+
+export type ConvertOidcUserData = {
+  body: ResetUserPassword;
+  path?: never;
+  query?: never;
+  url: '/api/user/management/convert-oidc';
+};
+
+export type ConvertOidcUserErrors = {
+  /**
+   * Failed to parse the request body as JSON
+   */
+  400: string;
+  /**
+   * Expected request with `Content-Type: application/json`
+   */
+  415: string;
+  /**
+   * Failed to deserialize the JSON body into the target type
+   */
+  422: string;
+  /**
+   * An error occurred
+   */
+  '4XX': unknown;
+  /**
+   * An error occurred
+   */
+  '5XX': unknown;
+};
+
+export type ConvertOidcUserError =
+  ConvertOidcUserErrors[keyof ConvertOidcUserErrors];
+
+export type ConvertOidcUserResponses = {
+  /**
+   * no content
+   */
+  200: unknown;
+};
+
 export type UserInfoDetailData = {
   body?: never;
   path: {
@@ -873,45 +1061,6 @@ export type ListCachesSimpleResponses = {
 export type ListCachesSimpleResponse =
   ListCachesSimpleResponses[keyof ListCachesSimpleResponses];
 
-export type UpdateAvatarData = {
-  body: AvatarUpdate;
-  path?: never;
-  query?: never;
-  url: '/api/user/account/avatar';
-};
-
-export type UpdateAvatarErrors = {
-  /**
-   * Failed to parse the request body as JSON
-   */
-  400: string;
-  /**
-   * Expected request with `Content-Type: application/json`
-   */
-  415: string;
-  /**
-   * Failed to deserialize the JSON body into the target type
-   */
-  422: string;
-  /**
-   * An error occurred
-   */
-  '4XX': unknown;
-  /**
-   * An error occurred
-   */
-  '5XX': unknown;
-};
-
-export type UpdateAvatarError = UpdateAvatarErrors[keyof UpdateAvatarErrors];
-
-export type UpdateAvatarResponses = {
-  /**
-   * no content
-   */
-  200: unknown;
-};
-
 export type UpdatePasswordData = {
   body: PasswordUpdate;
   path?: never;
@@ -946,6 +1095,46 @@ export type UpdatePasswordError =
   UpdatePasswordErrors[keyof UpdatePasswordErrors];
 
 export type UpdatePasswordResponses = {
+  /**
+   * no content
+   */
+  200: unknown;
+};
+
+export type StartEmailChangeData = {
+  body: EmailChange;
+  path?: never;
+  query?: never;
+  url: '/api/user/account/email_change_start';
+};
+
+export type StartEmailChangeErrors = {
+  /**
+   * Failed to parse the request body as JSON
+   */
+  400: string;
+  /**
+   * Expected request with `Content-Type: application/json`
+   */
+  415: string;
+  /**
+   * Failed to deserialize the JSON body into the target type
+   */
+  422: string;
+  /**
+   * An error occurred
+   */
+  '4XX': unknown;
+  /**
+   * An error occurred
+   */
+  '5XX': unknown;
+};
+
+export type StartEmailChangeError =
+  StartEmailChangeErrors[keyof StartEmailChangeErrors];
+
+export type StartEmailChangeResponses = {
   /**
    * no content
    */
@@ -991,6 +1180,85 @@ export type UpdateAccountResponses = {
   200: unknown;
 };
 
+export type ConfirmEmailChangeData = {
+  body: EmailChangeConfirm;
+  path?: never;
+  query?: never;
+  url: '/api/user/account/email_change_confirm';
+};
+
+export type ConfirmEmailChangeErrors = {
+  /**
+   * Failed to parse the request body as JSON
+   */
+  400: string;
+  /**
+   * Expected request with `Content-Type: application/json`
+   */
+  415: string;
+  /**
+   * Failed to deserialize the JSON body into the target type
+   */
+  422: string;
+  /**
+   * An error occurred
+   */
+  '4XX': unknown;
+  /**
+   * An error occurred
+   */
+  '5XX': unknown;
+};
+
+export type ConfirmEmailChangeError =
+  ConfirmEmailChangeErrors[keyof ConfirmEmailChangeErrors];
+
+export type ConfirmEmailChangeResponses = {
+  /**
+   * no content
+   */
+  200: unknown;
+};
+
+export type UpdateAvatarData = {
+  body: AvatarUpdate;
+  path?: never;
+  query?: never;
+  url: '/api/user/account/avatar';
+};
+
+export type UpdateAvatarErrors = {
+  /**
+   * Failed to parse the request body as JSON
+   */
+  400: string;
+  /**
+   * Expected request with `Content-Type: application/json`
+   */
+  415: string;
+  /**
+   * Failed to deserialize the JSON body into the target type
+   */
+  422: string;
+  /**
+   * An error occurred
+   */
+  '4XX': unknown;
+  /**
+   * An error occurred
+   */
+  '5XX': unknown;
+};
+
+export type UpdateAvatarError = UpdateAvatarErrors[keyof UpdateAvatarErrors];
+
+export type UpdateAvatarResponses = {
+  /**
+   * no content
+   */
+  200: unknown;
+};
+
 export type InfoData = {
   body?: never;
   path?: never;
@@ -1014,6 +1282,35 @@ export type InfoResponses = {
 };
 
 export type InfoResponse = InfoResponses[keyof InfoResponses];
+
+export type AvatarByIdData = {
+  body?: never;
+  path: {
+    uuid: string;
+  };
+  query?: never;
+  url: '/api/user/info/avatar/{uuid}';
+};
+
+export type AvatarByIdErrors = {
+  /**
+   * An error occurred
+   */
+  '4XX': unknown;
+  /**
+   * An error occurred
+   */
+  '5XX': unknown;
+};
+
+export type AvatarByIdResponses = {
+  /**
+   * byte stream
+   */
+  200: Blob | File;
+};
+
+export type AvatarByIdResponse = AvatarByIdResponses[keyof AvatarByIdResponses];
 
 export type GetGeneralSettingsData = {
   body?: never;
@@ -1059,7 +1356,7 @@ export type GetUserSettingsErrors = {
 };
 
 export type GetUserSettingsResponses = {
-  200: UserSettings;
+  200: UserSettingsResponse;
 };
 
 export type GetUserSettingsResponse =
@@ -1124,7 +1421,7 @@ export type GetMailSettingsErrors = {
 };
 
 export type GetMailSettingsResponses = {
-  200: MailSettings;
+  200: MailSettingsResponse;
 };
 
 export type GetMailSettingsResponse =
@@ -1419,7 +1716,7 @@ export type GroupInfoErrors = {
 };
 
 export type GroupInfoResponses = {
-  200: GroupDetails;
+  200: GroupDetailsResponse;
 };
 
 export type GroupInfoResponse = GroupInfoResponses[keyof GroupInfoResponses];
@@ -2103,6 +2400,31 @@ export type EditTokenResponses = {
    */
   200: unknown;
 };
+
+export type DeleteExpiredTokensData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/api/token/expired';
+};
+
+export type DeleteExpiredTokensErrors = {
+  /**
+   * An error occurred
+   */
+  '4XX': unknown;
+  /**
+   * An error occurred
+   */
+  '5XX': unknown;
+};
+
+export type DeleteExpiredTokensResponses = {
+  200: DeleteExpiredTokensResponse;
+};
+
+export type DeleteExpiredTokensResponse2 =
+  DeleteExpiredTokensResponses[keyof DeleteExpiredTokensResponses];
 
 export type TokenInfoData = {
   body?: never;

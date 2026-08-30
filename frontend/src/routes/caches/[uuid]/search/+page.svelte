@@ -1,14 +1,15 @@
 <script lang="ts">
-  import { Input } from 'positron-components/components/ui/input';
-  import { toast } from 'positron-components/components/util/general';
-  import * as Select from 'positron-components/components/ui/select';
-  import Table from '$lib/components/table/Table.svelte';
+  import { Input } from '@profidev/pleiades/components/ui/input';
+  import { toast } from '@profidev/pleiades/components/util/general';
+  import * as Select from '@profidev/pleiades/components/ui/select';
+  import Table from '@profidev/pleiades/components/table/clean-table.svelte';
   import { columns } from './table.svelte';
   import {
     deletePath,
     SearchOrder,
     SearchSort,
     searchStorePaths,
+    type CacheDetails,
     type SearchResult
   } from '$lib/client';
 
@@ -19,12 +20,20 @@
   let order: SearchOrder = $state(SearchOrder.ASC);
   let paths = $state<SearchResult[]>([]);
   let searchTrigger = $state(0);
+  let cacheInfo: CacheDetails | undefined = $state();
 
   $effect(() => {
-    searchTrigger;
-    if (!input) return;
+    data.cacheRes.then((res) => {
+      if (!res.data) return;
+      cacheInfo = res.data;
+    });
+  });
+
+  $effect(() => {
+    let _ = searchTrigger;
+    if (!input || !cacheInfo) return;
     searchStorePaths({
-      path: { uuid: data.cacheInfo.uuid },
+      path: { uuid: cacheInfo.uuid },
       body: {
         order,
         query: input,
@@ -40,8 +49,9 @@
   });
 
   const delete_path = async (path: string) => {
+    if (!cacheInfo) return;
     let res = await deletePath({
-      path: { uuid: data.cacheInfo.uuid },
+      path: { uuid: cacheInfo.uuid },
       body: { store_path: path }
     });
 
@@ -85,7 +95,7 @@
     data={paths}
     {columns}
     columnData={{
-      write_access: data.cacheInfo.has_write_access,
+      write_access: cacheInfo?.has_write_access || false,
       delete_path
     }}
     class="mt-2 min-h-0 grow"

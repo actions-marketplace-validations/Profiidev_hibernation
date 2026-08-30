@@ -1,33 +1,55 @@
 <script lang="ts">
-  import { Button } from 'positron-components/components/ui/button';
-  import FormDialog from 'positron-components/components/form/form-dialog.svelte';
+  import { Button } from '@profidev/pleiades/components/ui/button';
+  import FormDialog from '@profidev/pleiades/components/form/form-dialog.svelte';
   import Plus from '@lucide/svelte/icons/plus';
-  import Table from '$lib/components/table/Table.svelte';
+  import Table from '@profidev/pleiades/components/table/clean-table.svelte';
   import { columns } from './table.svelte';
   import { z } from 'zod';
-  import { toast } from 'positron-components/components/util/general';
-  import { invalidate } from '$app/navigation';
+  import { toast } from '@profidev/pleiades/components/util/general';
+  import { afterNavigate, invalidate } from '$app/navigation';
   import { Permission } from '$lib/permissions.svelte';
-  import { deleteGroup, type GroupInfo } from '$lib/client';
+  import { deleteGroup, type GroupInfo, type UserInfo } from '$lib/client';
 
   const { data } = $props();
 
   let selected: GroupInfo | undefined = $state();
   let deleteOpen = $state(false);
   let isLoading = $state(false);
+  let user: UserInfo | undefined = $state();
+  let adminGroup: string | undefined = $state();
+
+  let canCreate = $derived(
+    user?.permissions.includes(Permission.GROUP_EDIT) ?? false
+  );
 
   $effect(() => {
-    if (data.error) {
-      if (data.error === 'group_not_found') {
+    data.user.then((d) => {
+      user = d;
+    });
+  });
+
+  $effect(() => {
+    data.admin_group.then((d) => {
+      adminGroup = d;
+    });
+  });
+
+  let errorToasted = false;
+  afterNavigate(() => {
+    if (!data.error) return;
+
+    if (!errorToasted) {
+      errorToasted = true;
+      if (data.error === 'not_found') {
         toast.error('Group not found');
-      } else if (data.error === 'group_other') {
+      } else if (data.error === 'other') {
         toast.error('Failed to load group');
       }
-
-      const url = new URL(window.location.href);
-      url.searchParams.delete('error');
-      window.history.replaceState({}, '', url);
     }
+
+    const url = new URL(window.location.href);
+    url.searchParams.delete('error');
+    window.history.replaceState({}, '', url);
   });
 
   const deleteItemConfirm = async () => {
@@ -57,7 +79,7 @@
     <Button
       class="ml-auto cursor-pointer"
       href="/groups/create"
-      disabled={!data.user?.permissions.includes(Permission.GROUP_EDIT)}
+      disabled={!canCreate}
     >
       <Plus />
       Create
@@ -69,9 +91,10 @@
     class="mt-4"
     columnData={{
       deleteGroup: startDeleteGroup,
-      user: data.user,
-      admin_group: data.admin_group ?? undefined
+      user,
+      admin_group: adminGroup
     }}
+    searchColumns={['id', 'name', 'permissions', 'users']}
   />
 </div>
 <FormDialog
