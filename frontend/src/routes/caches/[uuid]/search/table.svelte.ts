@@ -1,16 +1,18 @@
-import type { ColumnDef } from '@tanstack/table-core';
-import { createColumnCell } from '@profidev/pleiades/components/table/helpers.svelte';
-import { renderComponent } from '@profidev/pleiades/components/ui/data-table';
+import { renderComponent } from '@tanstack/svelte-table';
+import type { RowData } from '@tanstack/table-core';
+import {
+  type TableColumnDef,
+  createColumnCell
+} from '@profidev/pleiades/components/table/helpers.svelte';
 import TableHead from './TableHead.svelte';
-import * as DataTable from '@profidev/pleiades/components/ui/data-table';
 import Actions from './Actions.svelte';
-import type { SearchResult } from '$lib/client';
+import type { SearchResult } from '#lib/client/index.ts';
 
-const createColumn = <C>(
+const createColumn = <C extends RowData>(
   key: string,
   title: string,
   formatter?: (value: any) => string
-): ColumnDef<C> => ({
+): TableColumnDef<C> => ({
   accessorKey: key,
   ...createColumnCell(key, formatter),
   header: () =>
@@ -25,20 +27,20 @@ export const columns = ({
 }: {
   write_access: boolean;
   delete_path: (path: string) => void;
-}): ColumnDef<SearchResult>[] => [
+}): TableColumnDef<SearchResult>[] => [
   createColumn('store_path', 'StorePath'),
   createColumn(
     'size',
     'Size',
     (value: number) => `${(value / (1024 * 1024)).toFixed(2)} MiB`
   ),
-  createColumn('created_at', 'Created At', (value: string) =>
+  createColumn('created_at', 'Created At', (value: Date) =>
     new Date(value).toLocaleString(navigator.languages || [navigator.language])
   ),
   createColumn(
     'last_accessed_at',
     'Last Accessed At',
-    (value: string | undefined) =>
+    (value: Date | null | undefined) =>
       value
         ? new Date(value).toLocaleString(
             navigator.languages || [navigator.language]
@@ -49,7 +51,7 @@ export const columns = ({
   {
     accessorKey: 'actions',
     cell: ({ row }) =>
-      DataTable.renderComponent(Actions, {
+      renderComponent(Actions, {
         delete_disabled: !write_access,
         remove: () => delete_path(row.original.store_path)
       }),

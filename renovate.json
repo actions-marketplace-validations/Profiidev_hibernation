@@ -2,8 +2,7 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["github>profiidev/renovate-config"],
   "ignoreDeps": [
-    "tracing-subscriber",
-    "tracing-indicatif",
+    "@playwright/test",
     "harmonia-store-remote",
     "harmonia-store-core",
     "harmonia-protocol"

@@ -11,7 +11,7 @@
     searchStorePaths,
     type CacheDetails,
     type SearchResult
-  } from '$lib/client';
+  } from '#lib/client/index.ts';
 
   let { data } = $props();
 
@@ -31,7 +31,7 @@
 
   $effect(() => {
     let _ = searchTrigger;
-    if (!input || !cacheInfo) return;
+    if (!cacheInfo) return;
     searchStorePaths({
       path: { uuid: cacheInfo.uuid },
       body: {

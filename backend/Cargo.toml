@@ -1,6 +1,6 @@
 [package]
 name = "backend"
-version = "0.3.4"
+version = "0.4.10"
 edition = "2024"
 
 [[bin]]
@@ -19,16 +19,15 @@ aide = { version = "0.16.0-alpha.4", features = [
   "axum-ws",
   "macros"
 ] }
-async-compression = { version = "0.4.43", features = ["tokio", "zstd"] }
 axum = { version = "0.8.9", features = ["macros", "tracing", "ws"] }
 axum-extra = { version = "0.12.6", features = ["cookie", "typed-header"] }
-centaurus = { version = "0.17.0", features = ["uuid", "storage"] }
+centaurus = { version = "0.18.0", features = ["uuid", "storage"] }
 chrono = "0.4.45"
 dashmap = "6.2.1"
 dotenvy = "0.15.7"
 entity = { path = "entity" }
 figment = { version = "0.10.19", features = ["env"] }
-futures-util = "0.3.33"
+futures-util = "0.3.34"
 harmonia-store-core = { git = "https://github.com/nix-community/harmonia", rev = "harmonia-v3.0.0" }
 http = "1.5.0"
 # Required to enable image formats
@@ -38,24 +37,48 @@ image = { version = "0.25.10", default-features = false, features = [
   "webp"
 ] }
 migration = { path = "migration" }
-rand = "0.10.2"
-regex = "1.13.1"
-reqwest = { version = "0.13.4", features = ["form", "http3", "json"] }
-schemars = { version = "1.2.2", features = ["chrono04", "url2", "uuid1"] }
-sea-orm = { version = "2.0.1", features = [
+object_store = { version = "0.14.2", default-features = false }
+rand = "0.10.4"
+regex = "1.13.2"
+regex-automata = { version = "0.4.19", default-features = false, features = [
+  "std",
+  "syntax",
+  "dfa-build",
+  "dfa-search"
+] }
+reqwest = { version = "0.13.5", features = ["form", "http3", "json"] }
+schemars = { version = "1.2.3", features = ["chrono04", "url2", "uuid1"] }
+sea-orm = { version = "2.0.4", features = [
   "runtime-tokio-rustls",
   "sqlx-postgres",
   "sqlx-sqlite"
 ] }
 serde = { version = "1.0.229", features = ["derive"] }
-sha2 = "0.11.0"
+sha2 = "0.11.2"
 shared = { path = "../shared" }
 time = "0.3.55"
-tokio = { version = "1.53.1", features = ["signal"] }
-tokio-util = { version = "0.7.19", features = ["io"] }
+tokio = { version = "1.54.1", features = ["signal"] }
+tokio-util = { version = "0.7.20", features = ["io"] }
 tower_governor = { version = "0.8.0", default-features = false, features = [
   "axum"
 ] }
 tracing = "0.1.44"
-url = { version = "2.5.8", features = ["serde"] }
-uuid = { version = "1.24.0", features = ["v4", "v7"] }
+url = { version = "2.5.9", features = ["serde"] }
+uuid = { version = "1.29.3", features = ["v4", "v7"] }
+zstd = "0.14.5"
+
+[features]
+test = ["centaurus/test"]
+
+[dev-dependencies]
+tokio = { version = "=1.54.1", features = ["macros", "rt-multi-thread"] }
+tower = { version = "=0.5.3", features = ["util"] }
+reqwest = { version = "=0.13.5", features = ["form", "json"] }
+serde_json = "=1.0.157"
+base64 = "=0.23.1"
+rsa = { version = "=0.10.0", features = ["pkcs1v15"] }
+uuid = { version = "=1.29.3", features = ["v4"] }
+tempfile = "=3.27.0"
+wiremock = "=0.6.5"
+ed25519-compact = "=2.6.1"
+testcontainers-modules = { version = "=0.15.0", features = ["postgres"] }

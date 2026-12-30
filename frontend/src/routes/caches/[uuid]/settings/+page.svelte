@@ -20,8 +20,8 @@
   import FormSelect from '@profidev/pleiades/components/form/form-select.svelte';
   import { TagsInput } from '@profidev/pleiades/components/ui-extra/tags-input';
   import { Label } from '@profidev/pleiades/components/ui/label';
-  import { clearCache, deleteCache, editCache } from '$lib/client';
-  import { EvictionPolicy, type CacheDetails } from '$lib/client/types.gen.js';
+  import { clearCache, deleteCache, editCache } from '#lib/client/index.ts';
+  import { EvictionPolicy, type CacheDetails } from '#lib/client/types.gen.js';
   import RotateCCW from '@lucide/svelte/icons/rotate-ccw';
 
   const { data } = $props();
@@ -191,7 +191,7 @@
           />
           <FormSelect
             {...props}
-            {readonly}
+            disabled={readonly || props.disabled}
             key="eviction_policy"
             label="Eviction Policy"
             single
@@ -210,6 +210,7 @@
           <Label class="mb-2">Downstream Caches</Label>
           <TagsInput
             placeholder="Add a downstream cache"
+            disabled={readonly}
             bind:value={downstreamCaches}
             suggestions={[
               'https://cache.nixos.org/',

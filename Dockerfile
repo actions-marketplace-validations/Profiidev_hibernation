@@ -8,7 +8,7 @@ ARG FRONTEND_DIR=/app/frontend
 ARG FRONTEND_URL="http://localhost:3000/"
 ARG BACKEND_URL="http://localhost:8000"
 
-FROM node:26-slim@sha256:deae974a69e140f44f434ab29cb519fb5f8fe250fd364b8ca446bd0761acdc6a AS frontend-builder
+FROM node:26-slim@sha256:e4db4c914bf8ad241bd24804fc25d272d89bad97e68cdc8a1414862790a02c39 AS frontend-builder
 
 WORKDIR /app/frontend
 
@@ -20,13 +20,13 @@ RUN npm ci
 ARG FRONTEND_URL
 ARG BACKEND_URL
 
-COPY frontend/svelte.config.js frontend/tsconfig.json frontend/vite.config.ts ./
+COPY frontend/tsconfig.json frontend/vite.config.ts ./
 COPY frontend/src ./src
 COPY frontend/static ./static
 
 RUN npm run build
 
-FROM ghcr.io/profiidev/images/rust-gnu-builder:main@sha256:a54576246bcf4e149696390ddf77646eea28a49cbda4c9250b8343654831cf41 AS backend-planner
+FROM ghcr.io/profiidev/images/rust-gnu-builder:main@sha256:ec481bc66b89eb0d7e489013b2b0396155c9f863032ac8be3e75362e6c86be91 AS backend-planner
 
 ARG TARGET
 ARG RUSTFLAGS
@@ -44,7 +44,7 @@ RUN \
   --mount=type=cache,target=/app/target \
   cargo chef prepare --recipe-path recipe.json --bin backend
 
-FROM ghcr.io/profiidev/images/rust-gnu-builder:main@sha256:a54576246bcf4e149696390ddf77646eea28a49cbda4c9250b8343654831cf41 AS backend-builder
+FROM ghcr.io/profiidev/images/rust-gnu-builder:main@sha256:ec481bc66b89eb0d7e489013b2b0396155c9f863032ac8be3e75362e6c86be91 AS backend-builder
 
 ARG TARGET
 ARG RUSTFLAGS
@@ -76,11 +76,13 @@ RUN \
   cd backend && cargo build --release --target $TARGET \
   && mv ../target/$TARGET/release/backend ../app
 
-FROM node:26-slim@sha256:deae974a69e140f44f434ab29cb519fb5f8fe250fd364b8ca446bd0761acdc6a
+FROM node:26-slim@sha256:e4db4c914bf8ad241bd24804fc25d272d89bad97e68cdc8a1414862790a02c39
 
 ENV DB_URL="sqlite:/data/hibernation.db?mode=rwc"
 ENV STORAGE_PATH="/data/storage"
 ENV SITE_URL="http://localhost:8000"
+# Fixed threshold keeps glibc from retaining freed upload chunk buffers
+ENV MALLOC_MMAP_THRESHOLD_=1048576
 
 RUN mkdir -p /data/storage \
     && groupadd -r hibernation \

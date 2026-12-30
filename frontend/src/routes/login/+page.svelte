@@ -8,14 +8,14 @@
   import { login } from './schema.svelte';
   import type { FormValue } from '@profidev/pleiades/components/form/types';
   import { afterNavigate, goto, invalidate } from '$app/navigation';
-  import { connectWebsocket } from '$lib/backend/updater.svelte';
+  import { connectWebsocket } from '#lib/backend/updater.svelte.ts';
   import { toast } from '@profidev/pleiades/components/util/general';
   import FormInputPassword from '@profidev/pleiades/components/form/form-input-password.svelte';
-  import { getEncrypt, getOidcUrl } from '$lib/backend/auth.svelte';
+  import { getEncrypt, getOidcUrl } from '#lib/backend/auth.svelte.ts';
   import { Spinner } from '@profidev/pleiades/components/ui/spinner';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
-  import { authenticate, SsoType, type AuthConfig } from '$lib/client';
-  import { OIDC_ERRORS } from '$lib/permissions.svelte';
+  import { authenticate, SsoType, type AuthConfig } from '#lib/client/index.ts';
+  import { OIDC_ERRORS } from '#lib/permissions.svelte.ts';
 
   let { data } = $props();
 
@@ -47,7 +47,8 @@
     data.config?.then(async (d) => {
       config = d;
 
-      if (!oidcUrl) {
+      // Only ask for a provider url when SSO is actually configured.
+      if (!oidcUrl && config?.sso_type === SsoType.OIDC) {
         oidcUrl = await getOidcUrl(data.redirectTo);
         if (config?.instant_redirect && oidcUrl && !data.skip) {
           window.location.href = oidcUrl;
@@ -131,7 +132,7 @@
           </FormInputPassword>
         {/snippet}
       </BaseForm>
-      {#if config?.sso_type !== SsoType.NONE}
+      {#if config?.sso_type === SsoType.OIDC}
         <FieldSeparator
           class="*:data-[slot=field-separator-content]:bg-card my-4"
           >Or continue with</FieldSeparator

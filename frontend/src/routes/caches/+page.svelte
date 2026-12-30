@@ -2,14 +2,14 @@
   import { Button } from '@profidev/pleiades/components/ui/button';
   import Plus from '@lucide/svelte/icons/plus';
   import { toast } from '@profidev/pleiades/components/util/general';
-  import { Permission } from '$lib/permissions.svelte.js';
+  import { Permission } from '#lib/permissions.svelte.js';
   import { ScrollArea } from '@profidev/pleiades/components/ui/scroll-area';
   import Lock from '@lucide/svelte/icons/lock';
   import LockOpen from '@lucide/svelte/icons/lock-open';
   import { Badge } from '@profidev/pleiades/components/ui/badge';
   import { Progress } from '@profidev/pleiades/components/ui/progress';
-  import { size_to_gib } from '$lib/backend/util.svelte.js';
-  import type { CacheInfo, UserInfo } from '$lib/client/types.gen.js';
+  import { size_to_gib } from '#lib/backend/util.svelte.js';
+  import type { CacheInfo, UserInfo } from '#lib/client/types.gen.js';
   import { afterNavigate } from '$app/navigation';
 
   const { data } = $props();
@@ -21,8 +21,14 @@
     data.user.then((u) => (user = u));
   });
 
+  let loadFailed = $state(false);
+
   $effect(() => {
-    data.caches.then((c) => (caches = c));
+    data.caches.then((c) => {
+      // The load resolves `undefined` when the API call failed.
+      loadFailed = !c;
+      caches = c ?? [];
+    });
   });
 
   let errorToasted = false;
@@ -62,6 +68,8 @@
     >
       {#if !caches}
         <p class="text-muted-foreground">Loading caches...</p>
+      {:else if loadFailed}
+        <p class="text-destructive">Failed to load caches.</p>
       {:else if (caches?.length ?? 0) === 0}
         <p class="text-muted-foreground">
           No caches found. Create one to get started.

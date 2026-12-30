@@ -21,8 +21,9 @@ use crate::{
   db::{
     DBTrait,
     cache::{CacheDetails, CacheInfo},
-    nar::{SearchOrder, SearchSort},
+    nar::{self, SearchOrder, SearchSort},
   },
+  nix::NixCache,
   utils::CacheCreate,
   utils::{UpdateMessage, Updater},
 };
@@ -32,6 +33,10 @@ pub fn router() -> ApiRouter {
     .api_route("/", get_with(list_caches, |op| op.id("listCaches")))
     .api_route("/", post_with(create_cache, |op| op.id("createCache")))
     .api_route("/", delete_with(delete_cache, |op| op.id("deleteCache")))
+    .api_route(
+      "/overview",
+      get_with(cache_overview, |op| op.id("cacheOverview")),
+    )
     .api_route(
       "/{uuid}",
       get_with(cache_details, |op| op.id("cacheDetails")),
@@ -63,6 +68,12 @@ impl Deref for CacheRegex {
   }
 }
 
+impl Default for CacheRegex {
+  fn default() -> Self {
+    Self::new()
+  }
+}
+
 impl CacheRegex {
   pub fn new() -> Self {
     // Cache names must be 1-63 characters, can contain letters, numbers, and hyphens,
@@ -70,10 +81,57 @@ impl CacheRegex {
     let regex = Regex::new(r"^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?$").unwrap();
     CacheRegex(regex)
   }
+
+  pub fn is_valid(&self, name: &str) -> bool {
+    self.is_match(name) && name.len() <= 63 && !name.bytes().all(|b| b.is_ascii_digit())
+  }
 }
 
 async fn list_caches(auth: JwtAuth, db: Connection) -> Result<Json<Vec<CacheInfo>>> {
   Ok(Json(db.cache().list_caches(auth.user_id).await?))
+}
+
+#[derive(Serialize, JsonSchema)]
+struct CacheOverview {
+  most_accessed: Vec<OverviewPath>,
+  recent_pushes: Vec<OverviewPath>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct OverviewPath {
+  cache_uuid: Uuid,
+  cache_name: String,
+  store_path: String,
+  created_at: DateTime<Utc>,
+  last_accessed_at: DateTime<Utc>,
+  size: i64,
+  accessed: i64,
+}
+
+impl From<nar::OverviewPath> for OverviewPath {
+  fn from(entry: nar::OverviewPath) -> Self {
+    Self {
+      cache_uuid: entry.cache_id,
+      cache_name: entry.cache_name,
+      store_path: entry.store_path,
+      created_at: DateTime::from_naive_utc_and_offset(entry.created_at, Utc),
+      last_accessed_at: DateTime::from_naive_utc_and_offset(entry.last_accessed_at, Utc),
+      size: entry.size,
+      accessed: entry.accessed,
+    }
+  }
+}
+
+/// Paths are only listed for caches with edit access
+async fn cache_overview(auth: JwtAuth, db: Connection) -> Result<Json<CacheOverview>> {
+  let caches = db.cache().edit_cache_ids(auth.user_id).await?;
+  let most_accessed = db.nar().most_accessed_paths(caches.clone()).await?;
+  let recent_pushes = db.nar().recent_paths(caches).await?;
+
+  Ok(Json(CacheOverview {
+    most_accessed: most_accessed.into_iter().map(Into::into).collect(),
+    recent_pushes: recent_pushes.into_iter().map(Into::into).collect(),
+  }))
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -113,7 +171,7 @@ async fn create_cache(
   regex: CacheRegex,
   Json(req): Json<CreateCacheRequest>,
 ) -> Result<Json<CreateCacheResponse>> {
-  if !regex.is_match(&req.name) || req.name.len() > 63 {
+  if !regex.is_valid(&req.name) {
     bail!(BAD_REQUEST, "Invalid cache name format");
   }
 
@@ -125,7 +183,7 @@ async fn create_cache(
     bail!(NOT_ACCEPTABLE, "Invalid signature key format");
   }
 
-  let quota = req.quota.max(0) * 1024 * 1024; // Convert from MiB to bytes, ensuring non-negative
+  let quota = req.quota.max(0).saturating_mul(1024 * 1024); // Convert from MiB to bytes, ensuring non-negative
   let uuid = db
     .cache()
     .create_cache(req.name, req.public, quota, req.sig_key, auth.user_id)
@@ -144,6 +202,7 @@ async fn delete_cache(
   auth: JwtAuth,
   db: Connection,
   updater: Updater,
+  nix_cache: NixCache,
   Json(req): Json<DeleteCacheRequest>,
 ) -> Result<()> {
   if db.cache().cache_user_access(auth.user_id, req.uuid).await? != Some(AccessType::Edit) {
@@ -151,6 +210,7 @@ async fn delete_cache(
   }
 
   db.cache().delete_cache(req.uuid).await?;
+  nix_cache.clear();
   updater
     .broadcast(UpdateMessage::Cache { uuid: req.uuid })
     .await;
@@ -179,15 +239,12 @@ async fn search_store_paths(
   db: Connection,
   Json(req): Json<SearchStorePathsRequest>,
 ) -> Result<Json<Vec<SearchResult>>> {
-  if req.query.trim().is_empty() {
-    bail!(BAD_REQUEST, "Query cannot be empty");
-  }
-
+  // View access suffices: view users can already pull every path with a read token
   if db
     .cache()
     .cache_user_access(auth.user_id, path.uuid)
     .await?
-    != Some(AccessType::Edit)
+    .is_none()
   {
     bail!(FORBIDDEN, "Insufficient permissions");
   }
@@ -221,6 +278,7 @@ struct EditCacheRequest {
   downstream_caches: Vec<Url>,
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn edit_cache(
   auth: JwtAuth,
   Path(path): Path<CachePath>,
@@ -228,13 +286,14 @@ async fn edit_cache(
   updater: Updater,
   lock: CacheEvictionState,
   regex: CacheRegex,
+  nix_cache: NixCache,
   Json(mut req): Json<EditCacheRequest>,
 ) -> Result<()> {
   if req.priority < 0 {
     bail!(BAD_REQUEST, "Priority must be non-negative");
   }
 
-  if !regex.is_match(&req.name) || req.name.len() > 63 {
+  if !regex.is_valid(&req.name) {
     bail!(BAD_REQUEST, "Invalid cache name format");
   }
 
@@ -259,15 +318,15 @@ async fn edit_cache(
     .cache()
     .by_name(req.name.clone())
     .await?
-    .map_or_else(|| false, |c| c.id != path.uuid)
+    .is_some_and(|c| c.id != path.uuid)
   {
     bail!(CONFLICT, "Cache with this name already exists");
   }
 
   let lock = lock.lock_cache(path.uuid).await;
-  let Some(info) = db.cache().by_id(path.uuid).await? else {
+  if db.cache().by_id(path.uuid).await?.is_none() {
     bail!("Cache not found");
-  };
+  }
 
   let Some(size) = db.cache().cache_size(path.uuid).await? else {
     bail!("Cache not found");
@@ -276,7 +335,7 @@ async fn edit_cache(
   let diff = size - req.quota;
   if diff > 0 {
     db.cache()
-      .evict(path.uuid, diff, info.eviction_policy)
+      .evict(path.uuid, diff, req.eviction_policy.clone())
       .await?;
   }
 
@@ -298,6 +357,7 @@ async fn edit_cache(
     .await?;
 
   drop(lock); // Release the cache lock as soon as possible
+  nix_cache.clear();
 
   updater
     .broadcast(UpdateMessage::Cache { uuid: path.uuid })
@@ -342,4 +402,32 @@ async fn delete_path(
 
   db.nar().delete_path(path.uuid, &req.store_path).await?;
   Ok(())
+}
+
+#[cfg(test)]
+mod test {
+  use super::CacheRegex;
+
+  #[test]
+  fn cache_name_validation() {
+    let regex = CacheRegex::default();
+    for name in ["a", "main", "My-Cache", "a1", "1a", "0-0", &"a".repeat(63)] {
+      assert!(regex.is_valid(name), "{name} should be valid");
+    }
+    for name in [
+      "",
+      "-a",
+      "a-",
+      "-",
+      "a_b",
+      "a.b",
+      "a b",
+      "ä",
+      "1",
+      "123",
+      &"a".repeat(64),
+    ] {
+      assert!(!regex.is_valid(name), "{name} should be invalid");
+    }
+  }
 }

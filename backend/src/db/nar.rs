@@ -1,9 +1,9 @@
-use centaurus::error::ErrorReportStatusExt;
+use std::collections::HashSet;
+
 use chrono::Utc;
-use entity::{nar, nar_info, nar_info_reference};
+use entity::{cache, nar, nar_info, nar_info_reference, nar_upload};
 use harmonia_store_core::store_path::StorePath;
-use http::StatusCode;
-use migration::ExprTrait;
+use migration::{ExprTrait, Func, LikeExpr};
 use schemars::JsonSchema;
 use sea_orm::{
   ActiveValue::Set, FromQueryResult, IntoActiveModel, JoinType, QueryOrder, QuerySelect,
@@ -36,6 +36,19 @@ pub struct SearchResult {
 }
 
 #[derive(FromQueryResult)]
+pub struct OverviewPath {
+  pub cache_id: Uuid,
+  pub cache_name: String,
+  pub store_path: String,
+  pub created_at: chrono::NaiveDateTime,
+  pub last_accessed_at: chrono::NaiveDateTime,
+  pub size: i64,
+  pub accessed: i64,
+}
+
+const OVERVIEW_LIMIT: u64 = 10;
+
+#[derive(FromQueryResult)]
 pub struct NarInfoData {
   pub id: Uuid,
   pub store_path: String,
@@ -46,6 +59,14 @@ pub struct NarInfoData {
   pub nar_size: i64,
   pub deriver: Option<String>,
   pub signature: String,
+}
+
+pub enum NarSlot {
+  /// A stored nar with the same content and a file no larger than the upload
+  Existing(nar::Model),
+  /// A placeholder for the upload was created. `replaces` are larger stored copies whose references should move to
+  /// it once it is filled, they are then removed by the orphan cleanup
+  New { replaces: Vec<Uuid> },
 }
 
 pub struct NarTable<'db> {
@@ -72,26 +93,20 @@ impl<'db> NarTable<'db> {
     signature: String,
     references: Vec<String>,
   ) -> centaurus::error::Result<()> {
-    // Check if a nar with the same hash and size exists
-    let existing_nar = nar::Entity::find()
-      .filter(nar::Column::NarHash.eq(nar_hash.clone()))
-      .filter(nar::Column::NarSize.eq(nar_size as i64))
-      .one(self.db)
-      .await?;
-
     self
       .db
       .transaction::<_, (), DbErr>(|db| {
         Box::pin(async move {
-          let nar = if let Some(existing_nar) = existing_nar {
-            existing_nar
+          // nar_id is either an existing nar (refreshed by create_nar, which keeps the orphan cleanup away)
+          // or the placeholder of a fresh upload that still needs its data
+          let nar = nar::Entity::find_by_id(nar_id)
+            .one(db)
+            .await?
+            .ok_or(DbErr::RecordNotFound("Nar not found".to_string()))?;
+          let nar = if !nar.nar_hash.is_empty() {
+            nar
           } else {
-            let mut nar = nar::Entity::find_by_id(nar_id)
-              .one(db)
-              .await?
-              .ok_or(DbErr::RecordNotFound("Nar not found".to_string()))?
-              .into_active_model();
-
+            let mut nar = nar.into_active_model();
             nar.hash = Set(file_hash.clone());
             nar.size = Set(file_size as i64);
             nar.nar_hash = Set(nar_hash.clone());
@@ -136,7 +151,18 @@ impl<'db> NarTable<'db> {
         })
       })
       .await
-      .status_context(StatusCode::INTERNAL_SERVER_ERROR, "DB Error")
+      .map_err(|e| match e {
+        // A concurrent push of the same path won the race (unique cache_id + store_path_hash)
+        sea_orm::TransactionError::Transaction(e)
+          if matches!(
+            e.sql_err(),
+            Some(sea_orm::SqlErr::UniqueConstraintViolation(_))
+          ) =>
+        {
+          centaurus::anyhow!(CONFLICT, "Store path is already in the cache")
+        }
+        e => centaurus::anyhow!(INTERNAL_SERVER_ERROR, "DB Error: {e}"),
+      })
   }
 
   pub async fn is_store_path_in_cache(&self, cache: Uuid, store_path: &str) -> Result<bool, DbErr> {
@@ -149,22 +175,27 @@ impl<'db> NarTable<'db> {
     Ok(count > 0)
   }
 
+  /// Reuses a stored nar with the same content unless the new file is smaller. The same nar can be compressed to
+  /// files of any size (e.g. zstd skippable frames), so keeping the smaller one stops a pusher from inflating the
+  /// size other caches are charged for and download.
   pub async fn create_nar(
     &self,
     nar_id: Uuid,
     nar_hash: &str,
     nar_size: u64,
-  ) -> Result<Option<nar::Model>, DbErr> {
-    if let Some(existing) = nar::Entity::find()
+    file_size: u64,
+  ) -> Result<NarSlot, DbErr> {
+    // Single statement so the orphan cleanup can not delete the nar between finding and refreshing it
+    let existing = nar::Entity::update_many()
+      .col_expr(nar::Column::CreatedAt, Expr::value(Utc::now().naive_utc()))
       .filter(nar::Column::NarHash.eq(nar_hash))
       .filter(nar::Column::NarSize.eq(nar_size as i64))
-      .one(self.db)
-      .await?
+      .exec_with_returning(self.db)
+      .await?;
+    if let Some(smallest) = existing.iter().min_by_key(|n| (n.size, n.id))
+      && smallest.size as u64 <= file_size
     {
-      let mut active = existing.into_active_model();
-      active.created_at = Set(Utc::now().naive_utc());
-      let model = active.update(self.db).await?;
-      return Ok(Some(model));
+      return Ok(NarSlot::Existing(smallest.clone()));
     }
 
     let nar = nar::ActiveModel {
@@ -177,11 +208,80 @@ impl<'db> NarTable<'db> {
     };
     nar.insert(self.db).await?;
 
-    Ok(None)
+    Ok(NarSlot::New {
+      replaces: existing.into_iter().map(|n| n.id).collect(),
+    })
+  }
+
+  pub async fn create_upload(
+    &self,
+    nar_id: Uuid,
+    multipart_id: Option<String>,
+  ) -> Result<(), DbErr> {
+    nar_upload::ActiveModel {
+      id: Set(nar_id),
+      multipart_id: Set(multipart_id),
+      updated_at: Set(Utc::now().naive_utc()),
+    }
+    .insert(self.db)
+    .await?;
+    Ok(())
+  }
+
+  pub async fn touch_upload(&self, nar_id: Uuid) -> Result<(), DbErr> {
+    nar_upload::Entity::update_many()
+      .col_expr(
+        nar_upload::Column::UpdatedAt,
+        Expr::value(Utc::now().naive_utc()),
+      )
+      .filter(nar_upload::Column::Id.eq(nar_id))
+      .exec(self.db)
+      .await?;
+    Ok(())
+  }
+
+  pub async fn delete_upload(&self, nar_id: Uuid) -> Result<(), DbErr> {
+    nar_upload::Entity::delete_by_id(nar_id)
+      .exec(self.db)
+      .await?;
+    Ok(())
+  }
+
+  /// Uploads without activity for an hour, e.g. abandoned by the client or lost due to a server restart
+  pub async fn stale_uploads(&self) -> Result<Vec<nar_upload::Model>, DbErr> {
+    let cut_off = Utc::now() - chrono::Duration::hours(1);
+
+    nar_upload::Entity::find()
+      .filter(nar_upload::Column::UpdatedAt.lt(cut_off.naive_utc()))
+      .all(self.db)
+      .await
+  }
+
+  /// Ids of all nars and of all uploads, every file in the storage belongs to one of them
+  pub async fn known_ids(&self) -> Result<(HashSet<Uuid>, HashSet<Uuid>), DbErr> {
+    // Uploads first: a finishing upload creates its nar entry before deleting its upload entry, so a file missing
+    // from this read already has a nar entry the next read sees
+    let uploads = nar_upload::Entity::find()
+      .select_only()
+      .column(nar_upload::Column::Id)
+      .into_tuple::<Uuid>()
+      .all(self.db)
+      .await?;
+    let nars = nar::Entity::find()
+      .select_only()
+      .column(nar::Column::Id)
+      .into_tuple::<Uuid>()
+      .all(self.db)
+      .await?;
+    Ok((nars.into_iter().collect(), uploads.into_iter().collect()))
+  }
+
+  pub async fn nar_exists(&self, nar_id: Uuid) -> Result<bool, DbErr> {
+    Ok(nar::Entity::find_by_id(nar_id).count(self.db).await? > 0)
   }
 
   pub async fn orphan_nars(&self) -> Result<Vec<nar::Model>, DbErr> {
-    let cut_off = chrono::Utc::now() - chrono::Duration::seconds(600);
+    let cut_off = (chrono::Utc::now() - chrono::Duration::seconds(600)).naive_utc();
 
     nar::Entity::find()
       .left_join(nar_info::Entity)
@@ -191,9 +291,24 @@ impl<'db> NarTable<'db> {
       .await
   }
 
-  pub async fn delete_nar(&self, nar_id: Uuid) -> Result<(), DbErr> {
-    nar::Entity::delete_by_id(nar_id).exec(self.db).await?;
-    Ok(())
+  /// Deletes the nar only if it is still an orphan. Checked in the same statement so a concurrent upload
+  /// reusing the nar (which refreshes created_at first) never loses its data. Returns whether it was deleted.
+  pub async fn delete_orphan_nar(&self, nar_id: Uuid) -> Result<bool, DbErr> {
+    let cut_off = (chrono::Utc::now() - chrono::Duration::seconds(600)).naive_utc();
+    let res = nar::Entity::delete_many()
+      .filter(nar::Column::Id.eq(nar_id))
+      .filter(nar::Column::CreatedAt.lt(cut_off))
+      .filter(
+        nar::Column::Id.not_in_subquery(
+          nar_info::Entity::find()
+            .select_only()
+            .column(nar_info::Column::NarId)
+            .into_query(),
+        ),
+      )
+      .exec(self.db)
+      .await?;
+    Ok(res.rows_affected > 0)
   }
 
   pub async fn find_duplicate_nars(&self) -> Result<Vec<String>, DbErr> {
@@ -214,24 +329,53 @@ impl<'db> NarTable<'db> {
       .await
   }
 
+  /// Only referenced nars, so dedupe never keeps an orphan the cleanup is about to delete.
+  /// Smallest file first so dedupe keeps it (see `create_nar`), then oldest (v7 ids)
   pub async fn find_nars_by_nar_hash(&self, nar_hash: &str) -> Result<Vec<Uuid>, DbErr> {
     nar::Entity::find()
       .select_only()
       .column(nar::Column::Id)
+      .order_by_asc(nar::Column::Size)
+      .order_by_asc(nar::Column::Id)
       .filter(nar::Column::NarHash.eq(nar_hash))
+      .filter(
+        nar::Column::Id.in_subquery(
+          nar_info::Entity::find()
+            .select_only()
+            .column(nar_info::Column::NarId)
+            .into_query(),
+        ),
+      )
       .into_tuple::<Uuid>()
       .all(self.db)
       .await
   }
 
   pub async fn replace_nar_id(&self, old: &[Uuid], new: Uuid) -> Result<(), DbErr> {
-    nar_info::Entity::update_many()
-      .col_expr(nar_info::Column::NarId, Expr::value(new))
-      .filter(nar_info::Column::NarId.is_in(old.to_vec()))
-      .exec(self.db)
-      .await?;
-
-    Ok(())
+    let old = old.to_vec();
+    self
+      .db
+      .transaction::<_, (), DbErr>(|db| {
+        Box::pin(async move {
+          // Refreshing first locks the kept nar, a concurrent orphan cleanup then sees the new created_at and skips
+          // it. If the cleanup deleted it first, moving the references fails on the foreign key and nothing changes
+          nar::Entity::update_many()
+            .col_expr(nar::Column::CreatedAt, Expr::value(Utc::now().naive_utc()))
+            .filter(nar::Column::Id.eq(new))
+            .exec(db)
+            .await?;
+          nar_info::Entity::update_many()
+            .col_expr(nar_info::Column::NarId, Expr::value(new))
+            .filter(nar_info::Column::NarId.is_in(old))
+            .exec(db)
+            .await?;
+          Ok(())
+        })
+      })
+      .await
+      .map_err(|e| match e {
+        sea_orm::TransactionError::Connection(e) | sea_orm::TransactionError::Transaction(e) => e,
+      })
   }
 
   pub async fn missing_paths(
@@ -278,7 +422,21 @@ impl<'db> NarTable<'db> {
   ) -> Result<Vec<SearchResult>, DbErr> {
     let mut query = nar_info::Entity::find()
       .filter(nar_info::Column::CacheId.eq(cache))
-      .filter(nar_info::Column::StorePath.contains(query.trim().to_lowercase()))
+      // `contains` is a case-sensitive LIKE on Postgres, lower both sides so search is case-insensitive everywhere
+      .filter(
+        Func::lower(Expr::col((nar_info::Entity, nar_info::Column::StorePath))).like(
+          LikeExpr::new(format!(
+            "%{}%",
+            query
+              .trim()
+              .to_lowercase()
+              .replace('\\', "\\\\")
+              .replace('%', "\\%")
+              .replace('_', "\\_")
+          ))
+          .escape('\\'),
+        ),
+      )
       .join(JoinType::LeftJoin, nar_info::Relation::Nar.def());
 
     let order = match order {
@@ -313,14 +471,57 @@ impl<'db> NarTable<'db> {
       .await
   }
 
-  pub async fn delete_path(&self, cache: Uuid, store_path: &str) -> Result<(), DbErr> {
-    nar_info::Entity::delete_many()
+  pub async fn most_accessed_paths(&self, caches: Vec<Uuid>) -> Result<Vec<OverviewPath>, DbErr> {
+    overview_query(caches)
+      .filter(nar_info::Column::Accessed.gt(0))
+      .order_by_desc(nar_info::Column::Accessed)
+      .into_model::<OverviewPath>()
+      .all(self.db)
+      .await
+  }
+
+  pub async fn recent_paths(&self, caches: Vec<Uuid>) -> Result<Vec<OverviewPath>, DbErr> {
+    overview_query(caches)
+      .order_by_desc(nar_info::Column::CreatedAt)
+      .into_model::<OverviewPath>()
+      .all(self.db)
+      .await
+  }
+
+  /// Returns `false` if the path was not in the cache
+  pub async fn delete_path(&self, cache: Uuid, store_path: &str) -> Result<bool, DbErr> {
+    let res = nar_info::Entity::delete_many()
       .filter(nar_info::Column::CacheId.eq(cache))
       .filter(nar_info::Column::StorePath.eq(store_path.to_string()))
       .exec(self.db)
       .await?;
 
-    Ok(())
+    Ok(res.rows_affected > 0)
+  }
+
+  /// Most recently accessed store paths of a cache
+  pub async fn store_paths(&self, cache: Uuid, limit: u64) -> Result<Vec<String>, DbErr> {
+    nar_info::Entity::find()
+      .filter(nar_info::Column::CacheId.eq(cache))
+      .order_by_desc(nar_info::Column::LastAccessedAt)
+      .select_only()
+      .column(nar_info::Column::StorePath)
+      .limit(limit)
+      .into_tuple()
+      .all(self.db)
+      .await
+  }
+
+  /// Store paths in a cache that are served by a nar
+  pub async fn nar_store_paths(&self, cache: Uuid, nar_id: Uuid) -> Result<Vec<String>, DbErr> {
+    nar_info::Entity::find()
+      .filter(nar_info::Column::CacheId.eq(cache))
+      .filter(nar_info::Column::NarId.eq(nar_id))
+      .select_only()
+      .column(nar_info::Column::StorePath)
+      .into_tuple()
+      .all(self.db)
+      .await
   }
 
   pub async fn nar_info_data(
@@ -357,16 +558,17 @@ impl<'db> NarTable<'db> {
       .await
   }
 
+  /// `hash` is the nar hash (current narinfo URLs) or the file hash (URLs published before)
   pub async fn get_nar(
     &self,
     cache: Uuid,
-    file_hash: &str,
+    hash: &str,
     compression: &str,
   ) -> Result<Option<(Uuid, i64)>, DbErr> {
     nar_info::Entity::find()
       .filter(nar_info::Column::CacheId.eq(cache))
       .join(JoinType::InnerJoin, nar_info::Relation::Nar.def())
-      .filter(nar::Column::Hash.eq(file_hash))
+      .filter(nar::Column::NarHash.eq(hash).or(nar::Column::Hash.eq(hash)))
       .filter(nar_info::Column::Compression.eq(compression))
       .select_only()
       .column(nar::Column::Id)
@@ -394,4 +596,21 @@ impl<'db> NarTable<'db> {
 
     Ok(())
   }
+}
+
+/// Paths of `caches` with their cache name and size, the caller adds filter and order
+fn overview_query(caches: Vec<Uuid>) -> Select<nar_info::Entity> {
+  nar_info::Entity::find()
+    .filter(nar_info::Column::CacheId.is_in(caches))
+    .join(JoinType::InnerJoin, nar_info::Relation::Nar.def())
+    .join(JoinType::InnerJoin, nar_info::Relation::Cache.def())
+    .select_only()
+    .column(nar_info::Column::CacheId)
+    .column_as(cache::Column::Name, "cache_name")
+    .column(nar_info::Column::StorePath)
+    .column(nar_info::Column::CreatedAt)
+    .column(nar_info::Column::LastAccessedAt)
+    .column(nar_info::Column::Accessed)
+    .column(nar::Column::Size)
+    .limit(OVERVIEW_LIMIT)
 }

@@ -1,15 +1,13 @@
 import type { PageLoad } from './$types';
-import { authConfig } from '$lib/client';
-import { getRedirectTarget } from '$lib/redirect';
+import { authConfig } from '#lib/client/index.ts';
+import { getRedirectTarget } from '#lib/redirect.ts';
 
 export const load: PageLoad = ({ fetch, url }) => {
-  const error = url.searchParams.get('error') || undefined;
-  const redirectTo = getRedirectTarget(url.searchParams);
-  if (error) {
-    return { error, redirectTo };
-  }
-  const skip = url.searchParams.get('skip') === 'true';
-
-  const config = authConfig({ fetch }).then(({ data }) => data);
-  return { config, redirectTo, skip };
+  const error = url.searchParams.get('error') || undefined,
+    redirectTo = getRedirectTarget(url.searchParams),
+    // After an SSO failure never bounce straight back to the provider, or an
+    // `instant_redirect` setup would loop.
+    skip = url.searchParams.get('skip') === 'true' || error !== undefined,
+    config = authConfig({ fetch }).then(({ data }) => data);
+  return { config, error, redirectTo, skip };
 };

@@ -1,19 +1,21 @@
-import type { ColumnDef } from '@tanstack/table-core';
-import * as DataTable from '@profidev/pleiades/components/ui/data-table';
-import { createColumn } from '@profidev/pleiades/components/table/helpers.svelte';
-import type { TokenInfo } from '$lib/client';
+import { renderComponent } from '@tanstack/svelte-table';
+import {
+  type TableColumnDef,
+  createColumn
+} from '@profidev/pleiades/components/table/helpers.svelte';
+import type { TokenInfo } from '#lib/client/index.ts';
 import Actions from '@profidev/pleiades/components/table/actions.svelte';
 
 export const columns = ({
   deleteToken
 }: {
   deleteToken: (token: TokenInfo) => void;
-}): ColumnDef<TokenInfo>[] => [
+}): TableColumnDef<TokenInfo>[] => [
   createColumn('name', 'Name'),
-  createColumn('exp', 'Expires At', (value: string) =>
+  createColumn('exp', 'Expires At', (value: Date) =>
     new Date(value).toLocaleString(navigator.languages || [navigator.language])
   ),
-  createColumn('last_used', 'Last Used', (value: string | undefined) =>
+  createColumn('last_used', 'Last Used', (value: Date | null | undefined) =>
     value
       ? new Date(value).toLocaleString(
           navigator.languages || [navigator.language]
@@ -24,7 +26,7 @@ export const columns = ({
   {
     accessorKey: 'actions',
     cell: ({ row }) =>
-      DataTable.renderComponent(Actions, {
+      renderComponent(Actions, {
         delete_disabled: false,
         edit: `/tokens/${row.original.uuid}`,
         edit_disabled: false,

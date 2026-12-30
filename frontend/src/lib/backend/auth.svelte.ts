@@ -1,7 +1,7 @@
 import type JSEncrypt from 'jsencrypt';
 import { RequestError, ResponseType, get } from '@profidev/pleiades/backend';
-import { browser } from '$app/environment';
-import { key as getKey } from '$lib/client';
+import { browser } from '$app/env';
+import { key as getKey } from '#lib/client/index.ts';
 
 let encrypt: false | undefined | JSEncrypt = $state(browser && undefined);
 
@@ -27,7 +27,7 @@ const _ = fetchKey();
 
 export const getOidcUrl = async (redirect?: string) => {
   const res = await get<{ url: string }>(
-    `/api/auth/oidc/url${redirect ? `?redirect_to=${redirect}` : ''}`,
+    `/api/auth/oidc/url${redirect ? `?redirect_to=${encodeURIComponent(redirect)}` : ''}`,
     {
       res_type: ResponseType.Json
     }

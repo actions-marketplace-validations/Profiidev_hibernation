@@ -3,7 +3,7 @@
   import { Button } from '@profidev/pleiades/components/ui/button';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import Trash from '@lucide/svelte/icons/trash';
-  import { Permission } from '$lib/permissions.svelte';
+  import { Permission } from '#lib/permissions.svelte.ts';
   import UserAvatar from '@profidev/pleiades/components/util/user-avatar.svelte';
   import FormDialog from '@profidev/pleiades/components/form/form-dialog.svelte';
   import { z } from 'zod';
@@ -36,8 +36,8 @@
     type DetailUserInfo,
     type SimpleCacheInfo,
     type SimpleGroupInfo
-  } from '$lib/client';
-  import { getEncrypt } from '$lib/backend/auth.svelte.js';
+  } from '#lib/client/index.ts';
+  import { getEncrypt } from '#lib/backend/auth.svelte.js';
   import { Skeleton } from '@profidev/pleiades/components/ui/skeleton';
   import { Label } from '@profidev/pleiades/components/ui/label';
   import { Input } from '@profidev/pleiades/components/ui/input';
@@ -51,6 +51,7 @@
   let convertOpen = $state(false);
   let isLoading = $state(false);
   let readonly = $state(true);
+  let canEditCaches = $state(false);
   let allowSpecialEdit = $state(false);
   let userInfo: DetailUserInfo | undefined = $state();
   let groups: SimpleGroupInfo[] = $state([]);
@@ -73,6 +74,7 @@
       userInfo = detailUserInfo;
       form?.setValue(formatData(detailUserInfo));
       readonly = !user.permissions.includes(Permission.USER_EDIT);
+      canEditCaches = user.permissions.includes(Permission.CACHE_EDIT);
       allowSpecialEdit = detailUserInfo.permissions.every((perm) =>
         user.permissions.includes(perm)
       );
@@ -350,9 +352,7 @@
               <CacheAccess
                 {caches}
                 bind:mappings
-                disabled={!userInfo?.permissions.includes(
-                  Permission.CACHE_EDIT
-                ) || isLoading}
+                disabled={!canEditCaches || isLoading}
               />
             </div>
           </div>
